@@ -594,7 +594,10 @@ class TelasFlyout : Form {
     }
     protected override void OnDeactivate(EventArgs e) { base.OnDeactivate(e); Hide(); HiddenAt = DateTime.UtcNow; }
 
-    public void ShowNearTray() {
+    Rectangle anchor;
+
+    public void ShowNearTray(Rectangle icon) {
+        anchor = icon;
         Rebuild();
         Show(); Activate(); Native.SetForegroundWindow(Handle);
     }
@@ -623,10 +626,8 @@ class TelasFlyout : Form {
             y += c.Height;
         }
         Height = y + (int)(4 * s);
-        // ancorado no canto de baixo à direita, acima da barra de tarefas
-        var wa = Screen.FromPoint(Cursor.Position).WorkingArea;
-        int m = (int)(12 * s);
-        Location = new Point(wa.Right - Width - m, wa.Bottom - Height - m);
+        // junto do ícone (na barra ou dentro da setinha ^ dos ícones escondidos)
+        Location = TrayPos.Place(Size, anchor, (int)(12 * s));
     }
 
     protected override void OnPaint(PaintEventArgs e) {
@@ -728,7 +729,7 @@ class BatteryTray : IDisposable {
         Tray.MouseClick += (s, e) => {
             if (e.Button != MouseButtons.Left) return;
             if (flyout.Visible) { flyout.Hide(); return; }
-            flyout.SetValue(d.Value, d.Updated); flyout.ShowNearTray(); d.Refresh(ui);
+            flyout.SetValue(d.Value, d.Updated); flyout.ShowNearTray(TrayPos.IconRect(Tray)); d.Refresh(ui);
         };
         d.Changed += Update;
         Update();
@@ -756,6 +757,38 @@ class BatteryTray : IDisposable {
         d.Changed -= Update;
         Tray.Visible = false; Tray.Dispose(); flyout.Dispose();
         if (lastIcon != IntPtr.Zero) Native.DestroyIcon(lastIcon);
+    }
+}
+
+// Posição do ícone na bandeja, pra abrir os painéis junto dele
+static class TrayPos {
+    [StructLayout(LayoutKind.Sequential)] struct NII { public int cb; public IntPtr hwnd; public uint id; public Guid guid; }
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int l, t, r, b; }
+    [DllImport("shell32.dll")] static extern int Shell_NotifyIconGetRect(ref NII id, out RECT r);
+
+    public static Rectangle IconRect(NotifyIcon ni) {
+        try {
+            var bf = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var w = (NativeWindow)typeof(NotifyIcon).GetField("window", bf).GetValue(ni);
+            int id = (int)typeof(NotifyIcon).GetField("id", bf).GetValue(ni);
+            var nii = new NII { cb = Marshal.SizeOf(typeof(NII)), hwnd = w.Handle, id = (uint)id };
+            RECT r;
+            if (Shell_NotifyIconGetRect(ref nii, out r) == 0 && r.r > r.l) return Rectangle.FromLTRB(r.l, r.t, r.r, r.b);
+        } catch { }
+        var p = Cursor.Position; // o clique foi no ícone: o cursor serve de referência
+        return new Rectangle(p.X, p.Y, 1, 1);
+    }
+
+    // Centralizado no ícone, acima dele (ou abaixo, se a barra estiver no topo), sem sair da área útil da tela
+    public static Point Place(Size sz, Rectangle icon, int m) {
+        var scr = Screen.FromRectangle(icon);
+        var wa = scr.WorkingArea; var b = scr.Bounds;
+        bool above = icon.Top + icon.Height / 2 > b.Top + b.Height / 2;
+        int x = icon.Left + icon.Width / 2 - sz.Width / 2;
+        int y = above ? icon.Top - sz.Height - m : icon.Bottom + m;
+        x = Math.Max(wa.Left + m, Math.Min(x, wa.Right - sz.Width - m));
+        y = Math.Max(wa.Top + m, Math.Min(y, wa.Bottom - sz.Height - m));
+        return new Point(x, y);
     }
 }
 
@@ -821,7 +854,7 @@ class TelasTray : IDisposable {
         this.app = app;
         menu.Opening += (s, e) => Build();
         Tray.ContextMenuStrip = menu;
-        Tray.MouseUp += (s, e) => { if (e.Button == MouseButtons.Left) app.ToggleTelasFlyout(); };
+        Tray.MouseUp += (s, e) => { if (e.Button == MouseButtons.Left) app.ToggleTelasFlyout(Tray); };
         Update();
         Tray.Visible = true;
     }
@@ -874,12 +907,12 @@ class App : ApplicationContext {
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
     TelasTray telas; NotifyIcon fallback; MainForm main; TelasFlyout painel;
 
-    public void ToggleTelasFlyout() {
+    public void ToggleTelasFlyout(NotifyIcon icon) {
         if (painel == null || painel.IsDisposed) { painel = new TelasFlyout(this); var unused = painel.Handle; }
         if (painel.Visible) { painel.Hide(); return; }
         // o clique no ícone já fechou o painel (perdeu o foco): não reabrir na hora
         if ((DateTime.UtcNow - painel.HiddenAt).TotalMilliseconds < 300) return;
-        painel.ShowNearTray();
+        painel.ShowNearTray(TrayPos.IconRect(icon));
     }
 
     public App(bool show) {

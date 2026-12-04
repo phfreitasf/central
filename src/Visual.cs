@@ -76,10 +76,8 @@ class Flyout : Form {
 
     public void SetValue(int v, DateTime? when) { value = v; updated = when; Invalidate(); }
 
-    public void ShowNearTray() {
-        var wa = Screen.FromPoint(Cursor.Position).WorkingArea;
-        int m = (int)(12 * DeviceDpi / 96f);
-        Location = new Point(wa.Right - Width - m, wa.Bottom - Height - m);
+    public void ShowNearTray(Rectangle icon) {
+        Location = TrayPos.Place(Size, icon, (int)(12 * DeviceDpi / 96f));
         Show(); Activate(); Native.SetForegroundWindow(Handle);
     }
 
