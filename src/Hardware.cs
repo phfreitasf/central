@@ -365,6 +365,34 @@ static class Ccd {
         return SetDisplayConfig((uint)paths.Length, paths, (uint)am.Length, am, USE_SUPPLIED | APPLY | SAVE | ALLOW_CHANGES);
     }
 
+    // Deixa ligados exatamente esses alvos, numa troca só, usando a disposição que o Windows lembra pra esse conjunto.
+    // Diferente de 0 se o Windows não tiver disposição salva (aí quem chama faz uma tela de cada vez).
+    public static int SetOnly(IList<KeyValuePair<LUID, uint>> want) {
+        PathInfo[] all, act; ModeInfo[] _, am;
+        Query(QDC_ALL, out all, out _);
+        Query(QDC_ACTIVE, out act, out am);
+        var paths = new List<PathInfo>();
+        var used = new HashSet<string>();
+        Func<SourceInfo, string> key = s => s.Adapter.Low + ":" + s.Adapter.High + ":" + s.Id;
+        foreach (var a in act)
+            if (want.Any(w => Same(w.Key, a.Tgt.Adapter) && w.Value == a.Tgt.Id)) { paths.Add(a); used.Add(key(a.Src)); }
+        foreach (var w in want) {
+            if (paths.Any(p => Same(p.Tgt.Adapter, w.Key) && p.Tgt.Id == w.Value)) continue;
+            int pick = -1;
+            for (int i = 0; i < all.Length && pick < 0; i++) {
+                var p = all[i];
+                if (!Same(p.Tgt.Adapter, w.Key) || p.Tgt.Id != w.Value || p.Tgt.Available == 0 || used.Contains(key(p.Src))) continue;
+                pick = i; used.Add(key(p.Src));
+            }
+            if (pick < 0) return -1;
+            var np = all[pick]; np.Flags = ACTIVE; paths.Add(np);
+        }
+        if (paths.Count == 0) return -2;
+        var topo = paths.ToArray();
+        for (int i = 0; i < topo.Length; i++) { topo[i].Src.ModeIdx = INVALID; topo[i].Tgt.ModeIdx = INVALID; }
+        return SetDisplayConfig((uint)topo.Length, topo, 0, null, TOPOLOGY_SUPPLIED | APPLY | PATH_ORDER);
+    }
+
     // Desliga um alvo: aplica os caminhos ativos sem ele, com só os modos que eles usam.
     public static int Disable(LUID adapter, uint target) {
         PathInfo[] act; ModeInfo[] am;

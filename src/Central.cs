@@ -22,6 +22,14 @@ static class Cfg {
             }
         } catch { return def; }
     }
+    public static string GetStr(string name) {
+        try { using (var k = Registry.CurrentUser.OpenSubKey(Key)) return k == null ? null : k.GetValue(name) as string; } catch { return null; }
+    }
+    public static void SetStr(string name, string v) {
+        try {
+            using (var k = Registry.CurrentUser.CreateSubKey(Key)) { if (v == null) k.DeleteValue(name, false); else k.SetValue(name, v); }
+        } catch { }
+    }
     public static void Set(string name, bool v) {
         try { using (var k = Registry.CurrentUser.CreateSubKey(Key)) k.SetValue(name, v ? 1 : 0, RegistryValueKind.DWord); } catch { }
     }
@@ -128,6 +136,17 @@ static class Glyphs {
             for (int i = 0; i < 3; i++) g.FillEllipse(b, box.Right - (5 + i * 4.5f) * s, by + 1.8f * s, 2.6f * s, 2.6f * s);
     }
 
+    public static void Speaker(Graphics g, RectangleF r, float s) {
+        float cx = r.X + r.Width * 0.38f, cy = r.Y + r.Height / 2;
+        using (var p = new Pen(Pal.Sub, 1.5f * s) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round }) {
+            g.DrawPolygon(p, new[] {
+                new PointF(cx - 8 * s, cy - 3.5f * s), new PointF(cx - 4 * s, cy - 3.5f * s), new PointF(cx + 1 * s, cy - 8 * s),
+                new PointF(cx + 1 * s, cy + 8 * s), new PointF(cx - 4 * s, cy + 3.5f * s), new PointF(cx - 8 * s, cy + 3.5f * s) });
+            g.DrawArc(p, cx - 1 * s, cy - 5 * s, 10 * s, 10 * s, -50, 100);
+            g.DrawArc(p, cx - 1 * s, cy - 9 * s, 18 * s, 18 * s, -50, 100);
+        }
+    }
+
     public static void Power(Graphics g, RectangleF r, float s) {
         float rad = r.Width * 0.34f, cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2 + 1 * s;
         using (var p = new Pen(Pal.Sub, 1.6f * s) { StartCap = LineCap.Round, EndCap = LineCap.Round }) {
@@ -231,6 +250,7 @@ class Row : Control {
     public int Bar = -1; public Color BarColor;
     public Action<Graphics, RectangleF> Glyph;
     public Action<int> SlideChanged;
+    public string Choice; public Action OnChoice;
     public Toggle Switch; public Slider Slide;
     readonly float s; readonly int top;
 
@@ -262,6 +282,8 @@ class Row : Control {
     }
 
     protected override void OnResize(EventArgs e) { base.OnResize(e); Place(); }
+    protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); Cursor = OnChoice != null && e.Y < top ? Cursors.Hand : Cursors.Default; }
+    protected override void OnMouseClick(MouseEventArgs e) { base.OnMouseClick(e); if (OnChoice != null && e.Y < top) OnChoice(); }
 
     void Place() {
         if (Switch != null) Switch.Location = new Point(Width - (int)(16 * s) - Switch.Width, (top - Switch.Height) / 2);
@@ -282,6 +304,17 @@ class Row : Control {
         float barSpace = Bar >= 0 ? 12 * s : 0;
         if (Glyph != null) Glyph(g, new RectangleF(18 * s, (top - barSpace - gs) / 2, gs, gs));
         if (Switch != null) right -= Switch.Width + 14 * s;
+        if (Choice != null)
+            using (var f = Pal.F(13, s))
+            using (var sf = new StringFormat { Alignment = StringAlignment.Far, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap }) {
+                float cw = Math.Min(g.MeasureString(Choice, f).Width + 2 * s, (Width - x) * 0.6f);
+                float cy = top / 2f;
+                // seta pra baixo
+                using (var p = new Pen(Pal.Sub, 1.3f * s)) g.DrawLines(p, new[] { new PointF(right - 9 * s, cy - 2 * s), new PointF(right - 5 * s, cy + 2 * s), new PointF(right - 1 * s, cy - 2 * s) });
+                right -= 16 * s;
+                using (var b = new SolidBrush(Pal.Sub)) g.DrawString(Choice, f, b, new RectangleF(right - cw, cy - 9 * s, cw, 20 * s), sf);
+                right -= cw + 8 * s;
+            }
 
         if (Value != null)
             using (var f = Pal.F(20, s, true)) {
@@ -431,8 +464,11 @@ class MainForm : Form {
 
         Add(new Header(s), 0);
 
+        Add(new Section(s, "Modo"), 8);
+        Add(new ModeButtons(s, app), 4);
+
         // bateria
-        Add(new Section(s, "Bateria", "Atualizar", app.RefreshAll), 8);
+        Add(new Section(s, "Bateria", "Atualizar", app.RefreshAll), 20);
         if (app.Devices.Count == 0)
             Add(new Row(s, 64) { Title = "Nenhum mouse encontrado", Sub = "Conecte o receptor e abra o app de novo", Glyph = (g, rc) => Glyphs.Battery(g, rc, -1, s) }, 4);
         foreach (var d in app.Devices) {
@@ -445,6 +481,19 @@ class MainForm : Form {
         // telas
         Add(new Section(s, "Telas", "Configurações de vídeo", () => { try { System.Diagnostics.Process.Start("ms-settings:display"); } catch { } }), 20);
         foreach (var r in TelasUi.Rows(s, app, this, Rebuild, Relayout)) Add(r, 4);
+
+        // TV e som
+        Add(new Section(s, "TV e som"), 20);
+        List<Tela> lista; try { lista = Tela.Listar(); } catch { lista = new List<Tela>(); }
+        var tv = Modos.Tv(lista);
+        var rTv = new Row(s, 56) { Title = "Tela da TV", Choice = tv != null ? tv.Name : "Nenhuma", Glyph = (g, rc) => Glyphs.Monitor(g, rc, false, s) };
+        rTv.OnChoice = () => Escolher(rTv, lista.Select(t => t.Name).Select(n => Opcao(n, n == (tv != null ? tv.Name : null), () => { Cfg.SetStr("tv.tela", n); Rebuild(); })));
+        Add(rTv, 4);
+        Add(SomRow("Som da TV", "tv.som", "Automático"), 4);
+        Add(SomRow("Som na mesa", "mesa.som", "Último usado"), 4);
+        var rAuto = new Row(s, 60) { Title = "Trocar o som junto com a TV", Sub = "Também quando liga ou desliga a TV pelo botão dela", Glyph = (g, rc) => Glyphs.Speaker(g, rc, s) };
+        rAuto.AddSwitch(Cfg.Get("som.auto", true)).Toggled += on => Cfg.Set("som.auto", on);
+        Add(rAuto, 4);
 
         // ícones
         Add(new Section(s, "Ícones na bandeja"), 20);
@@ -470,6 +519,28 @@ class MainForm : Form {
         scroll.ResumeLayout();
         Relayout();
         scroll.AutoScrollPosition = new Point(-pos.X, -pos.Y);
+    }
+
+    Row SomRow(string title, string key, string auto) {
+        string id = Cfg.GetStr(key);
+        string nome = id == null ? auto : (Audio.Nome(id) ?? "Saída removida");
+        var r = new Row(s, 56) { Title = title, Choice = nome, Glyph = (g, rc) => Glyphs.Speaker(g, rc, s) };
+        r.OnChoice = () => {
+            var ops = new List<KeyValuePair<string, Action>> { Opcao(auto, id == null, () => { Cfg.SetStr(key, null); Rebuild(); }) };
+            foreach (var a in Audio.Ativos()) { var dev = a; ops.Add(Opcao(dev.Name, dev.Id == id, () => { Cfg.SetStr(key, dev.Id); Rebuild(); })); }
+            Escolher(r, ops);
+        };
+        return r;
+    }
+
+    static KeyValuePair<string, Action> Opcao(string text, bool marcado, Action a) {
+        return new KeyValuePair<string, Action>((marcado ? "\u2713 " : "     ") + text, a);
+    }
+
+    void Escolher(Row r, IEnumerable<KeyValuePair<string, Action>> ops) {
+        var m = new ContextMenuStrip { ShowImageMargin = false };
+        foreach (var o in ops) { var act = o.Value; m.Items.Add(o.Key, null, (x, y) => BeginInvoke(act)); }
+        m.Show(r, new Point(r.Width - (int)(16 * s), r.Height - (int)(6 * s)), ToolStripDropDownDirection.BelowLeft);
     }
 
     static void FillBattery(Row r, BatteryDevice d) {
@@ -513,7 +584,7 @@ static class TelasUi {
             var sw = r.AddSwitch(t.Active);
             if (t.Active && ligadas == 1) sw.Enabled = false;
             sw.Toggled += on => owner.BeginInvoke((Action)(() => {
-                string err = TelaOps.Set(tela, on);
+                string err = TelaOps.SetUser(tela, on);
                 if (err != null) app.Aviso(err);
                 rebuild();
             }));
@@ -606,6 +677,8 @@ class TelasFlyout : Form {
         SuspendLayout();
         foreach (var c in items) c.Dispose();
         items.Clear();
+        Add(new Section(s, "Modo"));
+        Add(new ModeButtons(s, app));
         Add(new Section(s, "Telas"));
         foreach (var r in TelasUi.Rows(s, app, this, Rebuild, Relayout)) Add(r);
         Add(new Links(s, "Configurações de vídeo", () => { Hide(); try { System.Diagnostics.Process.Start("ms-settings:display"); } catch { } },
@@ -620,7 +693,7 @@ class TelasFlyout : Form {
     public void Relayout() {
         int pad = (int)(16 * s), y = (int)(4 * s), w = Width - 2 * pad;
         foreach (var c in items) {
-            if (c is Row) y += (int)(4 * s);
+            if (c is Row || c is ModeButtons) y += (int)(4 * s);
             c.SetBounds(pad, y, w, c.Height);
             y += c.Height;
         }
@@ -636,6 +709,16 @@ class TelasFlyout : Form {
 }
 
 static class TelaOps {
+    // liga/desliga pedido pelo usuário: se for a TV, troca o som junto
+    public static string SetUser(Tela t, bool on) {
+        bool tv = Modos.EhTv(t) && Cfg.Get("som.auto", true);
+        if (tv && on && !t.Active) Modos.GuardarSomMesa(t.Name);
+        bool mudou = t.Active != on;
+        string err = Set(t, on);
+        if (err == null && tv && mudou) Modos.DepoisDeTrocar(t.Name, on);
+        return err;
+    }
+
     public static string Set(Tela t, bool on) {
         if (t.Active == on) return null;
         int r;
@@ -860,6 +943,9 @@ class TelasTray : IDisposable {
 
     void Build() {
         menu.Items.Clear();
+        menu.Items.Add("Modo Mesa", null, (s, e) => app.RunMode(false));
+        menu.Items.Add("Modo Filme", null, (s, e) => app.RunMode(true));
+        menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripLabel("Telas") { Font = new Font(menu.Font, FontStyle.Bold) });
         List<Tela> telas;
         try { telas = Tela.Listar(); } catch { telas = new List<Tela>(); }
@@ -869,7 +955,7 @@ class TelasTray : IDisposable {
             var item = new ToolStripMenuItem(t.Name + (t.Conn != null ? "   (" + t.Conn + ")" : "")) { Checked = t.Active };
             if (t.Active && ligadas == 1) item.Enabled = false;
             item.Click += (s, e) => {
-                string err = TelaOps.Set(tela, !tela.Active);
+                string err = TelaOps.SetUser(tela, !tela.Active);
                 if (err != null) Tray.ShowBalloonTip(4000, "Central", err, ToolTipIcon.Warning);
             };
             menu.Items.Add(item);
@@ -1002,6 +1088,26 @@ class App : ApplicationContext {
         Native.SetForegroundWindow(main.Handle);
     }
 
+    public int ModoOcupado = -1;
+
+    public void RunMode(bool filme) {
+        if (ModoOcupado >= 0) return;
+        ModoOcupado = filme ? 1 : 0;
+        Atualizar(false);
+        new Thread(() => {
+            string err;
+            try { err = filme ? Modos.Filme() : Modos.Mesa(); } catch (Exception e) { err = e.Message; }
+            Post(() => { ModoOcupado = -1; if (err != null) Aviso(err); Atualizar(true); });
+        }) { IsBackground = true }.Start();
+    }
+
+    // redesenha (ou remonta) a janela e o painel
+    void Atualizar(bool rebuild) {
+        if (telas != null) telas.Update();
+        if (main != null && !main.IsDisposed && main.Visible) { if (rebuild) main.Rebuild(); else main.Invalidate(true); }
+        if (painel != null && !painel.IsDisposed && painel.Visible) { if (rebuild) painel.Rebuild(); else painel.Invalidate(true); }
+    }
+
     public void Aviso(string msg) { Balloon(null, "Central", msg); }
 
     void Balloon(NotifyIcon pref, string title, string msg) {
@@ -1030,7 +1136,7 @@ class App : ApplicationContext {
 static class Program {
     [STAThread]
     static void Main(string[] args) {
-        // Linha de comando: Central.exe --listar | --ligar "Nome" | --desligar "Nome" | --alternar "Nome"
+        // Linha de comando: Central.exe --listar | --modo filme|mesa | --ligar "Nome" | --desligar "Nome" | --alternar "Nome"
         if (args.Length > 0 && args[0] != "--bandeja") { Environment.Exit(Cli(args)); return; }
         bool novo;
         using (new Mutex(true, "Central-unica", out novo)) {
@@ -1062,11 +1168,18 @@ static class Program {
             foreach (var t in telas) Console.WriteLine("{0} {1} ({2})", t.Active ? "[ligada]   " : "[desligada]", t.Name, t.Conn);
             return 0;
         }
-        if (args.Length < 2) { Console.WriteLine("uso: Central.exe --listar | --ligar|--desligar|--alternar \"nome\""); return 2; }
+        if (args.Length < 2) { Console.WriteLine("uso: Central.exe --listar | --modo filme|mesa | --ligar|--desligar|--alternar \"nome\""); return 2; }
+        if (cmd == "--modo") {
+            string m = args[1].ToLowerInvariant();
+            if (m != "filme" && m != "mesa") { Console.WriteLine("modo: filme ou mesa"); return 2; }
+            string e = m == "filme" ? Modos.Filme() : Modos.Mesa();
+            Console.WriteLine("modo " + m + ": " + (e ?? "ok"));
+            return e == null ? 0 : 1;
+        }
         var alvo = telas.FirstOrDefault(t => t.Name.IndexOf(args[1], StringComparison.OrdinalIgnoreCase) >= 0);
         if (alvo == null) { Console.WriteLine("Tela não encontrada: " + args[1]); return 3; }
         bool ligar = cmd == "--ligar" || (cmd == "--alternar" && !alvo.Active);
-        string err = TelaOps.Set(alvo, ligar);
+        string err = TelaOps.SetUser(alvo, ligar);
         Console.WriteLine("{0} {1}: {2}", ligar ? "ligar" : "desligar", alvo.Name, err ?? "ok");
         return err == null ? 0 : 1;
     }

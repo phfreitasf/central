@@ -1,8 +1,19 @@
 # Central
 
-App de bandeja pro Windows que mostra a bateria do mouse sem fio e liga e desliga monitores e TV, com ajuste de brilho.
+App de bandeja pro Windows que mostra a bateria do mouse sem fio, liga e desliga monitores e TV, ajusta o brilho e troca a saída de som.
 
 ![Janela da Central](docs/preview.png)
+
+## Modos
+
+- **Filme:** deixa só a TV ligada e manda o som pra ela
+- **Mesa:** volta as telas que estavam ligadas antes e o som pra saída de antes, por exemplo o headset
+
+Ficam no topo da janela, no painel das telas e no botão direito do ícone das telas.
+
+Em **TV e som** você escolhe qual tela é a TV e qual saída de som usar em cada modo. A opção **Trocar o som junto com a TV** troca o som também quando você liga ou desliga a TV pelo botão dela.
+
+A saída de som da TV pelo HDMI só aparece uns segundos depois de a TV ligar, então o app espera por ela. A troca da saída padrão usa a mesma interface do painel de Som do Windows (`IPolicyConfig`), que não é documentada, mas é a que apps como o SoundSwitch usam.
 
 ## Bateria
 
@@ -43,6 +54,8 @@ Com o app já aberto, rodar o `Central.exe` de novo só mostra a janela. Fechar 
 
 ```
 Central.exe --listar
+Central.exe --modo filme
+Central.exe --modo mesa
 Central.exe --alternar "MULTILASER"
 Central.exe --ligar "LG"
 Central.exe --desligar "LG"
@@ -67,6 +80,7 @@ As configurações ficam em `HKCU\Software\Central`, e as leituras de bateria v�
 
 - `src/Hardware.cs`: HID, bateria, telas e brilho
 - `src/Visual.cs`: tema, painel da bateria e ícones
+- `src/Modos.cs`: saída de som e modos Mesa e Filme
 - `src/Central.cs`: janela, painel das telas, bandeja e configurações
 
 ## Licença
