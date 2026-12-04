@@ -126,11 +126,10 @@ class Flyout : Form {
             using (var path = Theme.Rounded(new RectangleF(pad, barY, Math.Max(barW * value / 100f, barH), barH), barH / 2))
             using (var b = new SolidBrush(lvl)) g.FillPath(b, path);
 
-        string status = value < 0 ? "Sem resposta — está desligado?"
-            : value <= 10 ? "Bateria muito baixa — carregue logo"
+        string status = value < 0 ? "Sem resposta"
             : value <= 20 ? "Bateria baixa"
             : value <= 50 ? "Bateria média" : "Bateria boa";
-        string when = updated.HasValue ? "atualizado " + updated.Value.ToString("HH:mm") : "";
+        string when = updated.HasValue ? updated.Value.ToString("HH:mm") : "";
         using (var f = new Font(font, 11.5f * s, FontStyle.Regular, GraphicsUnit.Pixel)) {
             using (var b = new SolidBrush(value < 0 ? sub : lvl)) g.DrawString(status, f, b, pad - 2 * s, barY + 12 * s);
             var wsz = g.MeasureString(when, f);

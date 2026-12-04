@@ -344,13 +344,12 @@ class Section : Control {
 class Header : Control {
     readonly float s;
     public Header(float s) {
-        this.s = s; Height = (int)(64 * s);
+        this.s = s; Height = (int)(48 * s);
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
     }
     protected override void OnPaint(PaintEventArgs e) {
         var g = e.Graphics; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit; g.SmoothingMode = SmoothingMode.AntiAlias; g.Clear(Pal.Bg);
         using (var f = Pal.F(28, s, true)) using (var b = new SolidBrush(Pal.Text)) g.DrawString("Central", f, b, -1 * s, 4 * s);
-        using (var f = Pal.F(13, s)) using (var b = new SolidBrush(Pal.Sub)) g.DrawString("Bateria do mouse e telas num lugar só", f, b, 1 * s, 42 * s);
     }
 }
 
@@ -435,7 +434,7 @@ class MainForm : Form {
         // bateria
         Add(new Section(s, "Bateria", "Atualizar", app.RefreshAll), 8);
         if (app.Devices.Count == 0)
-            Add(new Row(s, 64) { Title = "Nenhum mouse encontrado", Sub = "Conecte o receptor e reabra a Central", Glyph = (g, rc) => Glyphs.Battery(g, rc, -1, s) }, 4);
+            Add(new Row(s, 64) { Title = "Nenhum mouse encontrado", Sub = "Conecte o receptor e abra o app de novo", Glyph = (g, rc) => Glyphs.Battery(g, rc, -1, s) }, 4);
         foreach (var d in app.Devices) {
             var dev = d;
             var r = new Row(s, 76) { Tag = dev, Glyph = (g, rc) => Glyphs.Battery(g, rc, dev.Value, s) };
@@ -448,25 +447,25 @@ class MainForm : Form {
         foreach (var r in TelasUi.Rows(s, app, this, Rebuild, Relayout)) Add(r, 4);
 
         // ícones
-        Add(new Section(s, "Barra de tarefas"), 20);
+        Add(new Section(s, "Ícones na bandeja"), 20);
         foreach (var d in app.Devices) {
             var dev = d;
-            var r = new Row(s, 60) { Title = "Bateria: " + dev.Label, Sub = "Ícone com a carga perto do relógio", Glyph = (g, rc) => Glyphs.Taskbar(g, rc, s) };
+            var r = new Row(s, 60) { Title = dev.Label, Glyph = (g, rc) => Glyphs.Taskbar(g, rc, s) };
             r.AddSwitch(Cfg.Get(dev.Key, true)).Toggled += on => { Cfg.Set(dev.Key, on); app.ApplyTray(); };
             Add(r, 4);
         }
-        var rt = new Row(s, 60) { Title = "Telas", Sub = "Ícone pra ligar e desligar telas com um clique", Glyph = (g, rc) => Glyphs.Taskbar(g, rc, s) };
+        var rt = new Row(s, 60) { Title = "Telas", Glyph = (g, rc) => Glyphs.Taskbar(g, rc, s) };
         rt.AddSwitch(Cfg.Get("tray.telas", true)).Toggled += on => { Cfg.Set("tray.telas", on); app.ApplyTray(); };
         Add(rt, 4);
 
         // geral
         Add(new Section(s, "Geral"), 20);
-        var ra = new Row(s, 60) { Title = "Iniciar com o Windows", Sub = "Abre só na barra de tarefas, sem esta janela", Glyph = (g, rc) => Glyphs.Power(g, rc, s) };
+        var ra = new Row(s, 60) { Title = "Iniciar com o Windows", Sub = "Abre minimizado na bandeja", Glyph = (g, rc) => Glyphs.Power(g, rc, s) };
         ra.AddSwitch(Cfg.Autostart).Toggled += on => {
             try { Cfg.Autostart = on; } catch (Exception ex) { MessageBox.Show(this, ex.Message, "Central", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
         };
         Add(ra, 4);
-        Add(new Note(s, "Fechar esta janela deixa a Central rodando na barra de tarefas. Pra sair de vez, clique com o botão direito num ícone dela."), 4);
+        Add(new Note(s, "Fechar a janela não encerra o app. Pra sair, use o menu do ícone na bandeja."), 4);
 
         scroll.ResumeLayout();
         Relayout();
@@ -480,9 +479,9 @@ class MainForm : Form {
         r.ValueColor = v < 0 ? Pal.Sub : v <= 20 ? Theme.Level(v, Pal.Light) : Pal.Text;
         r.Bar = d.Coarse || v < 0 ? -1 : v;
         r.BarColor = Theme.Level(v, Pal.Light);
-        string st = v < 0 ? "Sem resposta. Está desligado?" : v <= 10 ? "Bateria muito baixa, carregue logo" : v <= 20 ? "Bateria baixa" : v <= 50 ? "Bateria média" : "Bateria boa";
+        string st = v < 0 ? "Sem resposta" : v <= 20 ? "Bateria baixa" : "";
         if (d.Reading && v < 0) st = "Lendo...";
-        else if (v >= 0 && d.Updated.HasValue) st += "  ·  " + d.Updated.Value.ToString("HH:mm");
+        else if (v >= 0 && d.Updated.HasValue) st += (st.Length > 0 ? "  ·  " : "") + "Atualizado às " + d.Updated.Value.ToString("HH:mm");
         r.Sub = st;
         r.Invalidate();
     }
@@ -642,9 +641,9 @@ static class TelaOps {
         int r;
         try { r = on ? Ccd.Enable(t.Adapter, t.Target) : Ccd.Disable(t.Adapter, t.Target); }
         catch (Exception e) { return e.Message; }
-        if (r == -1) return "Não achei uma saída livre na placa de vídeo pra ligar " + t.Name + ".";
-        if (r == -2) return "Não dá pra desligar a última tela ligada.";
-        if (r != 0) return "O Windows recusou a mudança (código " + r + ").";
+        if (r == -1) return "Sem saída de vídeo livre pra ligar " + t.Name + ".";
+        if (r == -2) return "Pelo menos uma tela precisa ficar ligada.";
+        if (r != 0) return "O Windows não aceitou a mudança (código " + r + ").";
         return null;
     }
 }
@@ -701,8 +700,8 @@ class BatteryDevice {
             int th = v <= 10 ? 10 : v <= 20 ? 20 : 101;
             if (th < warnedAt) {
                 warnedAt = th;
-                if (Warn != null) Warn("Bateria " + (v <= 10 ? "muito baixa" : "baixa") + ": " + Label,
-                    Label + (Coarse ? " está com bateria baixa." : " está com " + v + "%.") + (v <= 10 ? " Carregue logo." : ""));
+                if (Warn != null) Warn(Label + ": bateria " + (v <= 10 ? "muito baixa" : "baixa"),
+                    Coarse ? "Bateria baixa." : v + "% restantes.");
             }
         }
         Fire();
